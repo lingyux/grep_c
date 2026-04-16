@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use encoding_rs::{Encoding, GB18030, SHIFT_JIS, EUC_JP};
 use regex::{Regex, RegexBuilder};
 use walkdir::WalkDir;
 
@@ -61,9 +62,13 @@ pub fn run_grep(
     let mut truncated = false;
 
     'outer: for file_path in &files {
-        let content = match std::fs::read_to_string(file_path) {
-            Ok(c) => c,
-            Err(_) => continue, // 跳过无法读取的文件（二进制等）
+        let raw_bytes = match std::fs::read(file_path) {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        let content = match decode_to_utf8(&raw_bytes) {
+            Some(s) => s,
+            None => continue, // 无法解码则跳过
         };
 
         let raw_lines: Vec<&str> = content.lines().collect();
@@ -108,4 +113,59 @@ pub fn run_grep(
         files_searched,
         truncated,
     })
+}
+
+/// 将文件原始字节解码为 UTF-8 字符串。
+///
+/// 检测顺序：
+/// 1. UTF-8 BOM（EF BB BF）→ 直接按 UTF-8 解码
+/// 2. 严格 UTF-8 校验通过 → 直接使用
+/// 3. GB18030（兼容 GBK / GB2312，中文 Windows 默认编码）
+/// 4. Shift_JIS（日文 Windows 默认编码）
+/// 5. EUC-JP（日文 Unix 常用编码）
+/// 6. 兜底：UTF-8 lossy（至少保留 ASCII 内容）
+///
+/// GB18030 / Shift_JIS / EUC_JP 均能无损解码几乎所有字节序列，
+/// 因此用"替换字符数量"作为评分，取分数最低（最少乱码）的结果。
+fn decode_to_utf8(bytes: &[u8]) -> Option<String> {
+    // 1. UTF-8 BOM
+    if bytes.starts_with(b"\xef\xbb\xbf") {
+        // BOM 后内容若合法 UTF-8，直接解码
+        if let Ok(s) = std::str::from_utf8(&bytes[3..]) {
+            return Some(s.to_owned());
+        }
+    }
+
+    // 2. 严格 UTF-8
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return Some(s.to_owned());
+    }
+
+    // 3-5. 多字节编码：选替换字符最少的
+    let candidates: &[&'static Encoding] = &[GB18030, SHIFT_JIS, EUC_JP];
+    let mut best: Option<(usize, String)> = None; // (replacement_count, decoded)
+
+    for &enc in candidates {
+        let (cow, _enc_used, had_errors) = enc.decode(bytes);
+        if !had_errors {
+            // 零替换字符，直接采用
+            return Some(cow.into_owned());
+        }
+        // 统计替换字符数量作为评分
+        let count = cow.chars().filter(|&c| c == '\u{fffd}').count();
+        match &best {
+            None => best = Some((count, cow.into_owned())),
+            Some((best_count, _)) if count < *best_count => {
+                best = Some((count, cow.into_owned()));
+            }
+            _ => {}
+        }
+    }
+
+    if let Some((_, s)) = best {
+        return Some(s);
+    }
+
+    // 6. 兜底
+    Some(String::from_utf8_lossy(bytes).into_owned())
 }
