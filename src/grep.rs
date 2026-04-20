@@ -127,7 +127,7 @@ pub fn run_grep(
 ///
 /// GB18030 / Shift_JIS / EUC_JP 均能无损解码几乎所有字节序列，
 /// 因此用"替换字符数量"作为评分，取分数最低（最少乱码）的结果。
-fn decode_to_utf8(bytes: &[u8]) -> Option<String> {
+pub fn decode_to_utf8(bytes: &[u8]) -> Option<String> {
     // 1. UTF-8 BOM
     if bytes.starts_with(b"\xef\xbb\xbf") {
         // BOM 后内容若合法 UTF-8，直接解码

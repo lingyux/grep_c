@@ -49,3 +49,43 @@ pub struct GrepResponse {
     /// 是否因达到 max_results 而截断
     pub truncated: bool,
 }
+
+/// get_precompile_conditions 工具的输入参数
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PrecompileRequest {
+    /// Interface 名称（函数名 / 宏名），按单词边界 \b 严格字面量匹配
+    pub interface: String,
+
+    /// 源文件路径（绝对路径，或相对于服务器 --root 的路径）
+    pub file: String,
+
+    /// 最多返回命中数（默认 200）
+    pub max_results: Option<usize>,
+}
+
+/// 单条预编译条件命中
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PrecompileHit {
+    /// 1-based 命中行号
+    pub line: usize,
+    /// 1-based 命中起始列号
+    pub column: usize,
+    /// 命中行的原始文本
+    pub raw_line: String,
+    /// 从外到内的预编译条件栈（每项已规范化为 C 布尔表达式）
+    pub conditions: Vec<String>,
+    /// 合并后的单一布尔表达式：`(c1) && (c2) && ...`；空栈时为 "1"
+    pub combined: String,
+}
+
+/// get_precompile_conditions 工具的返回结果
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PrecompileResponse {
+    /// 相对 root 的文件路径
+    pub file: String,
+    /// 被查询的 Interface 名称
+    pub interface: String,
+    pub hits: Vec<PrecompileHit>,
+    /// 是否因达到 max_results 而截断
+    pub truncated: bool,
+}

@@ -1,5 +1,6 @@
 mod grep;
 mod model;
+mod precompile;
 mod server;
 mod stitcher;
 
